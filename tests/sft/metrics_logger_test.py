@@ -189,6 +189,43 @@ class MetricLoggerTest(absltest.TestCase):
       ):
         options.create_backends()
 
+  def test_backend_kwargs_are_passed_to_backends(self):
+    """Tests that backend_kwargs are passed to the backends initialization."""
+    mock_wandb = mock.Mock()
+    options = metrics_logger.MetricsLoggerOptions(
+        log_dir=self.log_dir,
+        backend_kwargs={
+            "wandb": {
+                "resume": "must",
+                "id": "12345",
+                "settings": mock_wandb.Settings(console="off"),
+            },
+            "tensorboard": {"flush_interval_s": 10.0},
+            "clu": {"some_arg": "value"},
+        },
+    )
+
+    # Trigger backend creation
+    _ = metrics_logger.MetricsLogger(metrics_logger_options=options)
+
+    if env_utils.is_internal_env():
+      self.mock_backends[0].assert_called_once_with(
+          log_dir=self.log_dir, some_arg="value"
+      )
+    else:
+      self.mock_backends[0].assert_called_once_with(
+          log_dir=self.log_dir,
+          flush_every_n_steps=100,
+          flush_interval_s=10.0,
+      )
+      self.mock_backends[1].assert_called_once_with(
+          project="tunix",
+          name="",
+          resume="must",
+          id="12345",
+          settings=mock_wandb.Settings.return_value,
+      )
+
 
 if __name__ == "__main__":
   absltest.main()

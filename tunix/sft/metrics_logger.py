@@ -3,7 +3,7 @@
 import collections
 import dataclasses
 import enum
-from typing import Callable
+from typing import Any, Callable
 
 from absl import logging
 import jax
@@ -29,6 +29,9 @@ class MetricsLoggerOptions:
   run_name: str = ""
   flush_every_n_steps: int = 100
   backend_factories: list[BackendFactory] | None = None
+  backend_kwargs: dict[str, dict[str, Any]] = dataclasses.field(
+      default_factory=dict
+  )
 
   def create_backends(self) -> list[LoggingBackend]:
     """Factory method to create a fresh set of live backends."""
@@ -42,23 +45,32 @@ class MetricsLoggerOptions:
 
     # Case 2: Defaults.
     active_backends = []
+    kwargs_dict = self.backend_kwargs or {}
 
     if env_utils.is_internal_env():
       if CluBackend is None:
         raise ImportError(
             "Internal environment detected, but CluBackend not available."
         )
-      active_backends.append(CluBackend(log_dir=self.log_dir))
+      clu_kwargs = kwargs_dict.get("clu", {})
+      active_backends.append(CluBackend(log_dir=self.log_dir, **clu_kwargs))
     else:
+      tb_kwargs = kwargs_dict.get("tensorboard", {})
       active_backends.append(
           TensorboardBackend(
               log_dir=self.log_dir,
               flush_every_n_steps=self.flush_every_n_steps,
+              **tb_kwargs,
           )
       )
       try:
+        wandb_kwargs = kwargs_dict.get("wandb", {})
         active_backends.append(
-            WandbBackend(project=self.project_name, name=self.run_name)
+            WandbBackend(
+                project=self.project_name,
+                name=self.run_name,
+                **wandb_kwargs,
+            )
         )
       except ImportError:
         logging.info("WandbBackend skipped: 'wandb' library not installed.")
